@@ -1,9 +1,12 @@
+// Keep one test entry point: Bun 1.2.14 registers node:test cases only in the first file.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
 import { activationFunctions, softmax } from "./activation";
+import { assignClusters, kMeansStep } from "./clustering";
 import { generateContourData, lossSurfaces, runGradientDescent } from "./gradient";
 import { binaryCrossEntropy, binaryCrossEntropyDerivative, lossFunctions } from "./loss";
+import { linearRegression, predict } from "./regression";
 
 function difference(fn: (x: number) => number, x: number) {
   const h = 1e-5;
@@ -78,4 +81,73 @@ test("contour rows follow the y axis and include both endpoints", () => {
     [29, 30, 31],
     [49, 50, 51],
   ]);
+});
+
+test("the fitted line reports residual error and explained variance separately", () => {
+  // Residuals are -0.5, 1, -0.5 and the total sum of squares is 2.
+  const fit = linearRegression([
+    { x: 0, y: 1 },
+    { x: 1, y: 3 },
+    { x: 2, y: 2 },
+  ]);
+
+  assert.deepEqual(fit, { slope: 0.5, intercept: 1.5, mse: 0.5, rSquared: 0.25 });
+  assert.equal(predict(3, fit.slope, fit.intercept), 3);
+});
+
+test("repeated x coordinates fall back to the mean of the observations", () => {
+  const { slope, intercept } = linearRegression([
+    { x: 2, y: -3 },
+    { x: 2, y: 7 },
+  ]);
+
+  assert.equal(slope, 0);
+  assert.equal(intercept, 2);
+});
+
+test("fewer than two points give an empty fit", () => {
+  const empty = { slope: 0, intercept: 0, rSquared: 0, mse: 0 };
+  assert.deepEqual(linearRegression([]), empty);
+  assert.deepEqual(linearRegression([{ x: 1, y: 2 }]), empty);
+});
+
+test("points at equal distance stay with the first centroid", () => {
+  const centroids = [
+    { x: 1, y: 0 },
+    { x: 1, y: 4 },
+  ];
+  const points = [
+    { x: 1, y: 2 },
+    { x: 1, y: 3 },
+  ];
+
+  assert.deepEqual(assignClusters(points, centroids), [
+    { x: 1, y: 2, cluster: 0 },
+    { x: 1, y: 3, cluster: 1 },
+  ]);
+});
+
+test("k-means recomputes both coordinates and stops when the centres stabilise", () => {
+  const first = kMeansStep({
+    points: [
+      { x: 0, y: 0, cluster: 1 },
+      { x: 2, y: 4, cluster: 1 },
+      { x: 10, y: 8, cluster: 0 },
+    ],
+    centroids: [
+      { x: 0, y: 0, cluster: 0 },
+      { x: 10, y: 10, cluster: 1 },
+    ],
+    iteration: 0,
+    converged: false,
+  });
+
+  assert.deepEqual(first.centroids, [
+    { x: 1, y: 2, cluster: 0 },
+    { x: 10, y: 8, cluster: 1 },
+  ]);
+  assert.equal(first.converged, false);
+  const second = kMeansStep(first);
+  assert.equal(second.converged, true);
+  assert.equal(second.iteration, 2);
 });
